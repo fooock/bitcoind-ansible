@@ -1,7 +1,7 @@
 ---
 - name: Bitcoind | Ensure dependencies are installed
   ansible.builtin.apt:
-    update_cache: yes
+    update_cache: true
     name: "{{ item }}"
     state: present
   with_items:
@@ -15,101 +15,151 @@
   ansible.builtin.set_fact:
     gpg_home_dir: /etc/apt/trusted.gpg.d
 
-- name: "Bitcoind | Ensure group '{{ bitcoin_group }}' exists"
+- name: "Bitcoind | Ensure group exists {{ bitcoin_group }}"
   ansible.builtin.group:
     name: "{{ bitcoin_group }}"
     state: present
 
-- name: "Bitcoind | Ensure user '{{ bitcoin_user }}' with a primary group of '{{ bitcoin_group }}' exists"
+- name: "Bitcoind | Ensure user user exists {{ bitcoin_user }}"
   ansible.builtin.user:
     name: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
     state: present
     password: "*"
 
-- name: "Bitcoind | Download SHA256SUMS for Bitcoin v{{ bitcoin_version }} into '/tmp/SHA256SUMS'"
+- name: "Bitcoind | Download SHA256SUMS for Bitcoin v{{ bitcoin_version }}"
   ansible.builtin.get_url:
     url: https://bitcoincore.org/bin/bitcoin-core-{{ bitcoin_version }}/SHA256SUMS
     dest: /tmp/SHA256SUMS
     http_agent: yourbtc-ansible
+    mode: '600'
 
-- include_tasks: gpg.yml
+- name: Including gpg.yml task
+  ansible.builtin.include_tasks: gpg.yml
   vars:
     gpg_user: "{{ item.name }}"
     gpg_id: "{{ item.id }}"
   with_items: "{{ bitcoin_pgp_builders_pub_key }}"
   when: bitcoin_pgp_builders_pub_key is defined and bitcoin_pgp_builders_pub_key | length > 0
 
-- name: "Bitcoind | Download Bitcoin Core v{{ bitcoin_version }} into '/tmp/bitcoin-core-{{ bitcoin_version }}-{{ bitcoin_arch }}.tar.gz'"
+- name: "Bitcoind | Download Bitcoin Core v{{ bitcoin_version }}"
   ansible.builtin.get_url:
     url: https://bitcoincore.org/bin/bitcoin-core-{{ bitcoin_version }}/bitcoin-{{ bitcoin_version }}-{{ bitcoin_arch }}.tar.gz
     dest: /tmp/bitcoin-core-{{ bitcoin_version }}-{{ bitcoin_arch }}.tar.gz
     checksum: sha256:https://bitcoincore.org/bin/bitcoin-core-{{ bitcoin_version }}/SHA256SUMS
     http_agent: yourbtc-ansible
+    mode: '600'
 
-- name: "Bitcoind | Ensure '/usr/local/bitcoin-core-{{ bitcoin_version }}-{{ bitcoin_arch }}' directory exists"
+- name: "Bitcoind | Ensure directory exists '/usr/local/bitcoin-core-{{ bitcoin_version }}"
   ansible.builtin.file:
     path: /usr/local/bitcoin-core-{{ bitcoin_version }}
     state: directory
+    owner: "{{ bitcoin_user }}"
+    group: "{{ bitcoin_group }}"
+    mode: '755'
 
-- name: "Bitcoind | Unpack 'bitcoin-core-{{ bitcoin_version }}-{{ bitcoin_arch }}.tar.gz' into '/usr/local/bitcoin-core-{{ bitcoin_version }}'"
+- name: "Bitcoind | Unpack .tar.gz into /usr/local/bitcoin-core-{{ bitcoin_version }}"
   ansible.builtin.unarchive:
     src: /tmp/bitcoin-core-{{ bitcoin_version }}-{{ bitcoin_arch }}.tar.gz
     dest: /usr/local/bitcoin-core-{{ bitcoin_version }}
-    remote_src: yes
+    remote_src: true
     owner: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
     extra_opts:
       - --strip-components=1
 
-- name: "Bitcoind | Copy Bitcoin systemd file into '/lib/systemd/system/bitcoind-{{ bitcoin_network }}.service'"
+- name: "Bitcoind | Copy Bitcoin systemd .service file"
   ansible.builtin.template:
     src: bitcoind.service.j2
     dest: /lib/systemd/system/bitcoind-{{ bitcoin_network }}.service
+    mode: '644'
   notify:
     - Bitcoind | Ensure bitcoind systemd unit is restarted
 
-- name: "Bitcoind | Ensure Bitcoin configuration directory '/etc/bitcoin/{{ bitcoin_network }}' exists"
+- name: "Bitcoind | Ensure Bitcoin configuration directory exists /etc/bitcoin/{{ bitcoin_network }}"
   ansible.builtin.file:
     path: /etc/bitcoin/{{ bitcoin_network }}
     state: directory
     owner: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
-    mode: 0750
+    mode: '750'
 
-- name: "Bitcoind | Copy bitcoin.conf file into '/etc/bitcoin/{{ bitcoin_network }}'"
+- name: "Bitcoind | Copy bitcoin.conf file into /etc/bitcoin/{{ bitcoin_network }}"
   ansible.builtin.template:
     src: bitcoin.conf.j2
     dest: /etc/bitcoin/{{ bitcoin_network }}/bitcoin.conf
     owner: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
+    mode: '640'
   notify:
     - Bitcoind | Ensure bitcoind systemd unit is restarted
 
-- name: "Bitcoind | Ensure Bitcoin data directory '{{ bitcoin_data_dir }}' exists"
-  ansible.builtin.file:
-    path: "{{ bitcoin_data_dir }}"
-    state: directory
-
-- name: "Bitcoind | Ensure Bitcoin data directory '{{ bitcoin_data_dir }}' uses the correct permissions"
+- name: "Bitcoind | Ensure Bitcoin data directory exists {{ bitcoin_data_dir }}"
   ansible.builtin.file:
     path: "{{ bitcoin_data_dir }}"
     state: directory
     owner: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
-    mode: 0750
+    recurse: true
+    mode: '750'
 
-- name: "Bitcoind | Ensure symbolic link from '/etc/bitcoin/{{ bitcoin_network }}' to '/home/{{ bitcoin_user }}/.bitcoin' exists"
-  file:
+- name: "Bitcoind | Ensure Bitcoin data directory has correct permissions: {{ bitcoin_data_dir }}"
+  ansible.builtin.file:
+    path: "{{ bitcoin_data_dir }}"
+    state: directory
+    owner: "{{ bitcoin_user }}"
+    group: "{{ bitcoin_group }}"
+    mode: '750'
+
+- name: "Bitcoind | Ensure symbolic link exists /etc/bitcoin/{{ bitcoin_network }}"
+  ansible.builtin.file:
     src: /etc/bitcoin/{{ bitcoin_network }}
     dest: /home/{{ bitcoin_user }}/.bitcoin
     state: link
     owner: "{{ bitcoin_user }}"
     group: "{{ bitcoin_group }}"
 
-- name: "Bitcoind | Ensure 'bitcoind-{{ bitcoin_network }}.service' systemd unit is enabled and started"
-  ansible.builtin.systemd:
-    name: bitcoind-{{ bitcoin_network }}.service
-    daemon_reload: yes
-    enabled: true
-    state: started
+- name: Ensuring tor package is installed
+  ansible.builtin.package:
+    name: tor
+  when: bitcoin_use_tor
+
+- name: Ensuring bitcoind will continue to listen for connections
+  ansible.builtin.lineinfile:
+    dest: /etc/bitcoin/main/bitcoin.conf
+    regexp: ^listen=.*
+    line: listen=1
+  notify: Bitcoind | Ensure bitcoind systemd unit is restarted
+  when: bitcoin_use_tor
+
+- name: Setting up outbound connections to use tor
+  ansible.builtin.lineinfile:
+    dest: /etc/bitcoin/main/bitcoin.conf
+    regexp: ^proxy=.*
+    line: proxy=127.0.0.1:9050
+  notify: Bitcoind | Ensure bitcoind systemd unit is restarted
+  when: bitcoin_use_tor
+
+- name: Configuring tor to allow programmatically create tor hidden services
+  ansible.builtin.lineinfile:
+    dest: /etc/tor/torrc
+    regexp: ^[#]ControlPort .*
+    line: ControlPort 9051
+  notify: Restart tor
+  when: bitcoin_use_tor and bitcoin_hidden_service
+
+- name: Ensuring only authenticated users can create tor hidden services
+  ansible.builtin.lineinfile:
+    dest: /etc/tor/torrc
+    regexp: ^[#]CookieAuthentication .*
+    line: CookieAuthentication 1
+  notify: Restart tor
+  when: bitcoin_use_tor and bitcoin_hidden_service
+
+- name: Ensuring the user who runs the bitcoind can create tor hidden services
+  ansible.builtin.user:
+    user: "{{ bitcoin_user }}"
+    groups: debian-tor
+    append: true
+  notify: Bitcoind | Ensure bitcoind systemd unit is restarted
+  when: bitcoin_use_tor and bitcoin_hidden_service and ansible_os_family == 'Debian'

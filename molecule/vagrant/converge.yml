@@ -8,4 +8,4 @@
   vars:
     bitcoin_network: signet
   roles:
-    - fooock.bitcoind
+    - hax0rbana_adam.bitcoind

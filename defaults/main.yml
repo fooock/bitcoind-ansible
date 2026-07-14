@@ -11,15 +11,21 @@ bitcoin_arch: x86_64-linux-gnu
 # this link https://github.com/bitcoin-core/guix.sigs. The ID of each
 # user can be found here https://github.com/bitcoin/bitcoin/blob/23.x/contrib/builder-keys/keys.txt
 bitcoin_pgp_builders_pub_key:
-  - id: 71A3B16735405025D447E8F274810B012346C9A6
-    name: laanwj
   - id: E777299FC265DD04793070EB944D35F9AC3DB76A
     name: fanquake
+  - id: 9EDAFF80E080659604F4A76B2EBB056FD847F8A7
+    name: Emzy
+  - id: 9D3CC86A72F8494342EA5FD10A41BDC3F4FAFF1C
+    name: sipsorcery
+  - id: F4FC70F07310028424EFC20A8E4256593F177720
+    name: guggero
 
 # Bitcoin node configuration
 bitcoin_data_dir: /data/bitcoin
 bitcoin_network: main
 bitcoin_bind: 127.0.0.1
+bitcoin_config_extra:
+  - txindex=1
 
 # Bitcoin RPC server auth data. These default values are not
 # recommended, and you should use your own ones. You are going
@@ -33,3 +39,11 @@ bitcoin_rpc_allow_ip: 127.0.0.1
 # This is the host where you want to expose the ZMQ TCP socket
 # to receive raw block and transaction updates.
 bitcoin_zmq_host: 127.0.0.1
+
+# Systemd service file options
+# bitcoin_timeout: 900
+bitcoin_pidfile: /run/bitcoind/{{ bitcoin_network }}/bitcoind.pid
+
+bitcoin_use_tor: true
+# Having a hidden service requires use_tor be on
+bitcoin_hidden_service: true
